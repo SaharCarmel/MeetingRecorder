@@ -1,0 +1,105 @@
+"""Command-line entry point.
+
+Usage:
+    meeting-transcriber transcribe AUDIO [--title T] [--date YYYY-MM-DD]
+                                         [--model M] [--language he]
+                                         [--out DIR]
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import tempfile
+from datetime import date
+from pathlib import Path
+
+from . import summarize as summarize_mod
+from .storage import save
+from .transcribe import transcribe
+
+
+def _cmd_transcribe(args: argparse.Namespace) -> int:
+    api_key = os.environ.get("OPENAI_API_KEY")
+    if not api_key:
+        print("error: OPENAI_API_KEY is not set", file=sys.stderr)
+        return 2
+
+    audio = Path(args.audio).expanduser()
+    if not audio.exists():
+        print(f"error: file not found: {audio}", file=sys.stderr)
+        return 2
+
+    title = args.title or audio.stem
+    meeting_date = args.date or date.today().isoformat()
+    transcripts_dir = Path(args.out).expanduser()
+
+    print(f"transcribing {audio.name} (model={args.model}) ...", file=sys.stderr)
+    with tempfile.TemporaryDirectory() as tmp:
+        result = transcribe(
+            audio=audio,
+            api_key=api_key,
+            work_dir=Path(tmp),
+            model=args.model,
+            language=args.language,
+        )
+        # AI summary + metadata. Uses the same OpenAI key as transcription, so
+        # it runs by default unless disabled with --no-summary.
+        summary = None
+        if args.summarize and summarize_mod.is_available():
+            print(f"summarizing with {summarize_mod.DEFAULT_MODEL} ...", file=sys.stderr)
+            try:
+                summary = summarize_mod.summarize(result.text)
+            except Exception as exc:  # non-fatal: transcript still saves
+                print(f"warning: summary failed ({exc})", file=sys.stderr)
+
+        dest = save(
+            result=result,
+            transcripts_dir=transcripts_dir,
+            title=title,
+            meeting_date=meeting_date,
+            source_name=audio.name,
+            language=args.language,
+            summary=summary,
+        )
+
+    print(
+        f"done: {result.n_chunks} chunk(s), {len(result.text.split())} words"
+        + (" + summary" if summary else "")
+        + f"\nsaved -> {dest}",
+        file=sys.stderr,
+    )
+    print(dest)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="meeting-transcriber")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    t = sub.add_parser("transcribe", help="transcribe an audio file")
+    t.add_argument("audio", help="path to audio file (m4a, mp3, wav, ...)")
+    t.add_argument("--title", help="meeting title (default: file name)")
+    t.add_argument("--date", help="meeting date YYYY-MM-DD (default: today)")
+    t.add_argument("--model", default="gpt-4o-transcribe", help="OpenAI model")
+    t.add_argument("--language", help="ISO-639-1 hint, e.g. 'he' (default: auto)")
+    t.add_argument(
+        "--out",
+        default="transcripts",
+        help="transcripts output directory (default: ./transcripts)",
+    )
+    t.add_argument(
+        "--no-summary",
+        dest="summarize",
+        action="store_false",
+        help="skip the AI summary and save the transcript only",
+    )
+    t.set_defaults(func=_cmd_transcribe, summarize=True)
+
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
