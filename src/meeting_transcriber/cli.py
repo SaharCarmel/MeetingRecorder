@@ -4,6 +4,7 @@ Usage:
     meeting-transcriber transcribe AUDIO [--title T] [--date YYYY-MM-DD]
                                          [--model M] [--language he]
                                          [--out DIR]
+    meeting-transcriber unindex SLUG [--out DIR]
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from datetime import date
 from pathlib import Path
 
 from . import summarize as summarize_mod
-from .storage import save
+from .storage import save, unindex
 from .transcribe import transcribe
 
 
@@ -74,6 +75,15 @@ def _cmd_transcribe(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_unindex(args: argparse.Namespace) -> int:
+    transcripts_dir = Path(args.out).expanduser()
+    # The app calls this after it has already trashed the folder, so a missing
+    # entry means the manifest is already in the state we wanted — not a failure.
+    if not unindex(transcripts_dir, args.slug):
+        print(f"warning: slug not found in index: {args.slug}", file=sys.stderr)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="meeting-transcriber")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -96,6 +106,17 @@ def main(argv: list[str] | None = None) -> int:
         help="skip the AI summary and save the transcript only",
     )
     t.set_defaults(func=_cmd_transcribe, summarize=True)
+
+    u = sub.add_parser(
+        "unindex", help="remove a meeting's entry from index.json (folder untouched)"
+    )
+    u.add_argument("slug", help="meeting slug, e.g. 2026-01-01-standup")
+    u.add_argument(
+        "--out",
+        default="transcripts",
+        help="transcripts output directory (default: ./transcripts)",
+    )
+    u.set_defaults(func=_cmd_unindex)
 
     args = parser.parse_args(argv)
     return args.func(args)

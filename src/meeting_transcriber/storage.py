@@ -181,3 +181,39 @@ def _update_index(transcripts_dir: Path, metadata: dict) -> None:
             _atomic_write_json(index_path, entries)
         finally:
             fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
+def unindex(transcripts_dir: Path, slug: str) -> bool:
+    """Drop this meeting's entry from `index.json`, returning whether it was there.
+
+    Deliberately leaves the meeting folder alone: the app moves it to the Trash
+    itself, and having two components delete the same directory turns an ordinary
+    delete into a double-delete race. The manifest is this module's business, the
+    folder is the app's.
+
+    Same locking rationale as `_update_index` — a transcription finishing in
+    another engine process can be mid read-modify-write, and without the shared
+    exclusive `flock` one of the two writes would simply vanish.
+    """
+    index_path = transcripts_dir / "index.json"
+    if not index_path.exists():
+        # Nothing to unindex, and no reason to conjure a manifest just to say so.
+        return False
+    lock_path = transcripts_dir / ".index.lock"
+
+    with lock_path.open("w") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            try:
+                entries = json.loads(index_path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                # A damaged manifest is the app's problem to notice, not a reason
+                # to raise at a caller who has already trashed the folder.
+                return False
+            remaining = [e for e in entries if e.get("slug") != slug]
+            if len(remaining) == len(entries):
+                return False
+            _atomic_write_json(index_path, remaining)
+            return True
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)

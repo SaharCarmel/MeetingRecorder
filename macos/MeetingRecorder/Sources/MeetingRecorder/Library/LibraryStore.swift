@@ -1,18 +1,30 @@
 import Foundation
 import Combine
 
-/// Loads the list of saved meetings from the transcripts directory by scanning
-/// each subfolder's `metadata.json`. Auto-refreshes when a new transcript is
-/// saved (via the `.meetingSaved` notification).
+/// The list of saved meetings, loaded through a ``MeetingBackend``.
+/// Auto-refreshes when a new transcript is saved (via the `.meetingSaved`
+/// notification).
 @MainActor
 final class LibraryStore: ObservableObject {
     @Published var meetings: [MeetingRecord] = []
 
-    private let settings: SettingsStore
+    /// Set when a load or delete fails, so the library window can show it.
+    /// Cleared by the view once dismissed.
+    @Published var errorMessage: String?
+
+    /// Where meetings are stored. Held as the protocol so a remote backend can
+    /// replace the on-disk one without this class changing.
+    let backend: MeetingBackend
+
     private var observer: NSObjectProtocol?
 
-    init(settings: SettingsStore) {
-        self.settings = settings
+    /// Meetings stored as folders on this Mac — the default today.
+    convenience init(settings: SettingsStore) {
+        self.init(backend: LocalFileMeetingBackend(settings: settings))
+    }
+
+    init(backend: MeetingBackend) {
+        self.backend = backend
         observer = NotificationCenter.default.addObserver(
             forName: .meetingSaved, object: nil, queue: .main
         ) { [weak self] _ in
@@ -27,41 +39,42 @@ final class LibraryStore: ObservableObject {
         if let observer { NotificationCenter.default.removeObserver(observer) }
     }
 
-    /// The transcripts root, with `~` expanded.
-    private var transcriptsDir: URL {
-        URL(fileURLWithPath: (settings.transcriptsDir as NSString).expandingTildeInPath)
+    /// Rebuild the meeting list from the backend (newest first).
+    ///
+    /// Stays non-`async` so the existing call sites — `.onAppear`, the toolbar
+    /// refresh, the `.meetingSaved` observer — are unchanged.
+    func reload() {
+        Task { [weak self] in await self?.load() }
     }
 
-    /// Rescan the transcripts directory and rebuild the meeting list
-    /// (newest first).
-    func reload() {
-        let fm = FileManager.default
-        let dir = transcriptsDir
-        var records: [MeetingRecord] = []
-
-        let subs = (try? fm.contentsOfDirectory(
-            at: dir,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        )) ?? []
-
-        let decoder = JSONDecoder()
-        for sub in subs {
-            var isDir: ObjCBool = false
-            guard fm.fileExists(atPath: sub.path, isDirectory: &isDir), isDir.boolValue else { continue }
-            let metaURL = sub.appendingPathComponent("metadata.json")
-            guard let data = try? Data(contentsOf: metaURL),
-                  let meta = try? decoder.decode(MeetingMetadata.self, from: data)
-            else { continue }
-            records.append(MeetingRecord(id: meta.slug, folderURL: sub, metadata: meta))
+    private func load() async {
+        do {
+            meetings = try await backend.loadAll()
+        } catch {
+            errorMessage = "Couldn't load meetings: \(error.localizedDescription)"
         }
+    }
 
-        // Newest first: sort by date then slug, descending.
-        records.sort { lhs, rhs in
-            lhs.date != rhs.date ? lhs.date > rhs.date : lhs.id > rhs.id
+    /// Delete a meeting, then drop it from the list.
+    ///
+    /// This list holds *saved* meetings only. Transcriptions still running live
+    /// in `TranscriptionCenter.jobs` — a separate array with its own menu UI —
+    /// and a `MeetingRecord` cannot exist until the engine has written
+    /// `metadata.json` and a reload has picked it up. So there is no in-flight
+    /// job to guard against here.
+    /// - Returns: `true` if the meeting is gone, so the caller can announce it.
+    @discardableResult
+    func delete(_ meeting: MeetingRecord) async -> Bool {
+        do {
+            try await backend.delete(meeting)
+        } catch {
+            errorMessage = "Couldn't delete “\(meeting.title)”: \(error.localizedDescription)"
+            return false
         }
-
-        meetings = records
+        // Remove the one row rather than rescanning: the backend confirmed the
+        // delete, so a full reload would only make the row linger longer.
+        meetings.removeAll { $0.id == meeting.id }
+        return true
     }
 
     /// The most recently dated meeting, if any (used by the menu's quick-copy).

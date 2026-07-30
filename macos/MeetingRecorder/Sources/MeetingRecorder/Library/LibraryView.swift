@@ -7,6 +7,8 @@ struct LibraryView: View {
     @EnvironmentObject var library: LibraryStore
     @State private var selection: MeetingRecord.ID?
     @State private var search = ""
+    /// The meeting the confirmation dialog is currently asking about.
+    @State private var pendingDelete: MeetingRecord?
 
     private var filtered: [MeetingRecord] {
         guard !search.isEmpty else { return library.meetings }
@@ -33,12 +35,23 @@ struct LibraryView: View {
                         .foregroundStyle(.secondary)
                 }
                 .tag(meeting.id)
+                .contextMenu {
+                    // Ellipsis: this opens a confirmation rather than acting.
+                    Button("Delete…", role: .destructive) { pendingDelete = meeting }
+                }
             }
             .searchable(text: $search, placement: .sidebar, prompt: "Search meetings")
             .frame(minWidth: 240)
+            // The standard macOS list idiom — Delete on the selected row.
+            .onDeleteCommand {
+                guard let id = selection,
+                      let meeting = library.meetings.first(where: { $0.id == id })
+                else { return }
+                pendingDelete = meeting
+            }
         } detail: {
             if let id = selection, let meeting = library.meetings.first(where: { $0.id == id }) {
-                MeetingDetailView(meeting: meeting)
+                MeetingDetailView(meeting: meeting) { pendingDelete = meeting }
             } else {
                 ContentUnavailableView("Select a meeting", systemImage: "doc.text",
                                        description: Text("Pick a meeting to see its summary, metadata, and paths."))
@@ -53,7 +66,71 @@ struct LibraryView: View {
             }
         }
         .onAppear { library.reload() }
+        // `presenting:` hands the meeting to the button closure, so the action
+        // can't read a `pendingDelete` that dismissal has already cleared.
+        .confirmationDialog(
+            deleteTitle,
+            isPresented: isDeletePresented,
+            titleVisibility: .visible,
+            presenting: pendingDelete
+        ) { meeting in
+            Button(library.backend.deleteVerb, role: .destructive) { performDelete(meeting) }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        } message: { _ in
+            Text(library.backend.deleteConsequence)
+        }
+        // The message is the whole statement, so it doubles as the alert title
+        // rather than being repeated under a generic "Error".
+        .alert(library.errorMessage ?? "", isPresented: isErrorPresented) {
+            Button("OK", role: .cancel) { library.errorMessage = nil }
+        }
         .frame(minWidth: 680, minHeight: 440)
+    }
+
+    private var deleteTitle: String {
+        pendingDelete.map { "Delete “\($0.title)”?" } ?? "Delete meeting?"
+    }
+
+    private var isDeletePresented: Binding<Bool> {
+        Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })
+    }
+
+    private var isErrorPresented: Binding<Bool> {
+        Binding(
+            get: { library.errorMessage != nil },
+            set: { if !$0 { library.errorMessage = nil } }
+        )
+    }
+
+    private func performDelete(_ meeting: MeetingRecord) {
+        pendingDelete = nil
+
+        // Hand the selection to a neighbouring row rather than dropping it.
+        // Clearing it would leave keyboard and VoiceOver focus with nowhere to
+        // go, and they'd be dumped back at the top of the window; this keeps
+        // the user's place in the list.
+        if selection == meeting.id {
+            selection = neighbour(of: meeting)?.id
+        }
+
+        Task {
+            guard await library.delete(meeting) else { return }
+            // A row quietly disappearing is invisible to a screen reader, so
+            // say what happened.
+            AccessibilityNotification.Announcement(
+                "\(meeting.title) \(library.backend.deletePastTense)"
+            ).post()
+        }
+    }
+
+    /// The row that should take over the selection: the one below, else the one
+    /// above, else nothing left to select.
+    private func neighbour(of meeting: MeetingRecord) -> MeetingRecord? {
+        let rows = filtered
+        guard let i = rows.firstIndex(where: { $0.id == meeting.id }) else { return nil }
+        if rows.indices.contains(i + 1) { return rows[i + 1] }
+        if rows.indices.contains(i - 1) { return rows[i - 1] }
+        return nil
     }
 
     private func subtitle(_ m: MeetingRecord) -> String {
@@ -66,6 +143,9 @@ struct LibraryView: View {
 /// The detail pane: header, path actions, and the AI summary (or a hint).
 struct MeetingDetailView: View {
     let meeting: MeetingRecord
+    /// Asks the library to start the delete flow. The confirmation and the
+    /// selection live in `LibraryView`, so this view stays a plain reader.
+    let onDelete: () -> Void
     @State private var copiedLabel: String?
 
     var body: some View {
@@ -98,6 +178,19 @@ struct MeetingDetailView: View {
                     Button {
                         NSWorkspace.shared.open(meeting.transcriptURL)
                     } label: { Label("Open transcript", systemImage: "arrow.up.forward.app") }
+
+                    // Held apart from the everyday actions above: most accidental
+                    // deletes are mis-clicks on a neighbouring button, which a
+                    // confirmation dialog is too late to catch.
+                    Spacer(minLength: 24)
+
+                    Button(role: .destructive) {
+                        onDelete()
+                    } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
+                    .help("Move this meeting to the Trash")
+                    .accessibilityLabel("Delete \(meeting.title)")
                 }
                 .buttonStyle(.bordered)
 

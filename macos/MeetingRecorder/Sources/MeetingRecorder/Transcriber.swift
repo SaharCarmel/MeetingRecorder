@@ -1,19 +1,19 @@
 import Foundation
 
-/// Spawns the Python `meeting-transcriber` engine via `uv` and returns the
-/// saved transcript folder parsed from the process's stdout.
+/// Spawns the Python `meeting-transcriber` engine as a subprocess: transcribing
+/// a recording, or pruning a deleted meeting from the manifest.
 enum Transcriber {
 
-    /// Error thrown when the transcription subprocess fails or produces no
+    /// Error thrown when an engine subprocess fails or produces no
     /// parseable output.
     struct TranscriptionError: LocalizedError {
         let message: String
         var errorDescription: String? { message }
     }
 
-    /// Runs `uv run --project <transcriberDir> meeting-transcriber transcribe <audio> --out <transcriptsDir>`
-    /// with an augmented environment, and returns the transcript folder URL
-    /// parsed from the last non-empty line of stdout.
+    /// Runs `meeting-transcriber transcribe <audio> --out <transcriptsDir>` and
+    /// returns the transcript folder URL parsed from the last non-empty line of
+    /// stdout.
     ///
     /// - Parameters:
     ///   - audio: The finished `.m4a` recording to transcribe.
@@ -22,9 +22,6 @@ enum Transcriber {
     /// - Throws: ``TranscriptionError`` with a stderr tail on non-zero exit,
     ///   or when the folder path cannot be parsed from stdout.
     static func transcribe(audio: URL, settings: RecorderSettings) async throws -> URL {
-        let home = NSHomeDirectory()
-
-        // The engine subcommand + flags (shared by both invocation paths below).
         var engineArgs: [String] = [
             "transcribe", audio.path,
             "--out", settings.transcriptsDir,
@@ -37,6 +34,48 @@ enum Transcriber {
             engineArgs.append("--no-summary")
         }
 
+        let output = try await runEngine(
+            args: engineArgs, settings: settings, failureLabel: "Transcription")
+
+        // The engine prints the saved transcript folder as the last non-empty
+        // line of stdout.
+        guard let folderPath = Self.lastNonEmptyLine(of: output.stdout) else {
+            let tail = Self.tail(of: output.stderr, lines: 10)
+            let detail = tail.isEmpty ? "" : "\n\(tail)"
+            throw TranscriptionError(
+                message: "Could not parse transcript folder from output.\(detail)")
+        }
+
+        return URL(fileURLWithPath: folderPath)
+    }
+
+    /// Drops `slug` from the engine's `index.json` manifest.
+    ///
+    /// The meeting folder itself is deliberately *not* touched here — the app
+    /// moves it to the Trash directly, and letting both sides delete the same
+    /// folder would only race. The manifest, conversely, is rewritten only by
+    /// the engine under an exclusive lock (several engine processes can be
+    /// transcribing at once), so going through the subprocess keeps that
+    /// locking discipline in one implementation instead of duplicating it here.
+    static func removeFromIndex(slug: String, settings: RecorderSettings) async throws {
+        _ = try await runEngine(
+            args: ["unindex", slug, "--out", settings.transcriptsDir],
+            settings: settings,
+            failureLabel: "Index cleanup")
+    }
+
+    // MARK: - Engine invocation
+
+    /// Runs the engine with `args` and returns everything it wrote.
+    ///
+    /// - Throws: ``TranscriptionError`` — prefixed with `failureLabel` and
+    ///   carrying a stderr tail — if the process can't launch or exits non-zero.
+    private static func runEngine(
+        args: [String],
+        settings: RecorderSettings,
+        failureLabel: String
+    ) async throws -> (stdout: String, stderr: String) {
+        let home = NSHomeDirectory()
         let process = Process()
         // Baseline PATH so `uv`/`ffmpeg` are discoverable (GUI apps don't
         // inherit the shell PATH).
@@ -50,7 +89,7 @@ enum Transcriber {
         if let engine = bundledEngine,
            FileManager.default.isExecutableFile(atPath: engine.path) {
             process.executableURL = engine
-            process.arguments = engineArgs
+            process.arguments = args
             // Put the bundled ffmpeg/ffprobe first on PATH.
             if let bin = bundledBin {
                 pathValue = bin.path + ":" + pathValue
@@ -60,7 +99,7 @@ enum Transcriber {
             // there is no optional extra to pull in here.
             var uvArgs = ["uv", "run", "--project", settings.transcriberDir]
             uvArgs.append("meeting-transcriber")
-            uvArgs.append(contentsOf: engineArgs)
+            uvArgs.append(contentsOf: args)
             process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
             process.arguments = uvArgs
         }
@@ -90,7 +129,7 @@ enum Transcriber {
                 } catch {
                     continuation.resume(
                         throwing: TranscriptionError(
-                            message: "Failed to launch uv: \(error.localizedDescription)"))
+                            message: "Failed to launch the engine: \(error.localizedDescription)"))
                     return
                 }
 
@@ -109,23 +148,12 @@ enum Transcriber {
                     continuation.resume(
                         throwing: TranscriptionError(
                             message:
-                                "Transcription failed (exit \(process.terminationStatus)):\n\(detail)"
+                                "\(failureLabel) failed (exit \(process.terminationStatus)):\n\(detail)"
                         ))
                     return
                 }
 
-                // The engine prints the saved transcript folder as the last
-                // non-empty line of stdout.
-                guard let folderPath = Self.lastNonEmptyLine(of: stdout) else {
-                    let tail = Self.tail(of: stderr, lines: 10)
-                    let detail = tail.isEmpty ? "" : "\n\(tail)"
-                    continuation.resume(
-                        throwing: TranscriptionError(
-                            message: "Could not parse transcript folder from output.\(detail)"))
-                    return
-                }
-
-                continuation.resume(returning: URL(fileURLWithPath: folderPath))
+                continuation.resume(returning: (stdout: stdout, stderr: stderr))
             }
         }
     }
