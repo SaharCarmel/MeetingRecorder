@@ -13,7 +13,8 @@ The menu-bar glyph reflects state: `mic` (idle), `record.circle.fill` (recording
 
 ## Requirements
 
-- **macOS 13 (Ventura) or later** — the app uses `MenuBarExtra`.
+- **macOS 14 (Sonoma) or later** — `Package.swift` declares `.macOS(.v14)` and the
+  bundle sets `LSMinimumSystemVersion` to `14.0`.
 - The **`meeting-transcriber` engine** checked out locally (the repo root containing `pyproject.toml`).
 - **[`uv`](https://docs.astral.sh/uv/)** and **`ffmpeg`** installed and on `PATH` (Homebrew: `brew install uv ffmpeg`). The app augments `PATH` with `/opt/homebrew/bin`, `/usr/local/bin`, and `~/.local/bin`, so a standard Homebrew install is found automatically.
 - An **OpenAI API key**. The same key covers transcription and the AI summary.

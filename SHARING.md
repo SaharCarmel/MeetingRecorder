@@ -14,7 +14,7 @@ own OpenAI API key.
 
 **You build it once:**
 ```bash
-cd meeting-transcriber
+cd MeetingRecorder
 macos/MeetingRecorder/scripts/build-dmg.sh
 # → macos/MeetingRecorder/MeetingRecorder-arm64.dmg  (~56 MB)
 ```
@@ -49,27 +49,23 @@ macOS Gatekeeper doesn't block it.
 - Xcode **Command Line Tools** (the installer triggers this if missing — no full Xcode needed).
 - An OpenAI API key — one key covers transcription, AI summaries, and auto titles.
 
-## Step 1 — Get the repo to your cofounder
+## Step 1 — Get them the repo
 
 Pick one:
 
-- **GitHub (recommended):** push this repo to a private GitHub repo, then he clones it.
-  Build artifacts (`.build/`, `*.app`) are already git-ignored.
+- **Clone it (recommended):** the repo is public, so there is nothing to send.
   ```bash
-  # you, once:
-  cd meeting-transcriber
-  git init && git add -A && git commit -m "MeetingRecorder"
-  gh repo create meeting-transcriber --private --source=. --push
-  # him:
-  git clone <repo-url> && cd meeting-transcriber
+  git clone https://github.com/SaharCarmel/MeetingRecorder.git
+  cd MeetingRecorder
   ```
-- **Zip:** compress the `meeting-transcriber` folder and send it (AirDrop / Drive).
-  He unzips it somewhere stable (e.g. `~/Projects/meeting-transcriber`).
+- **Zip:** if they'd rather not use git, compress the checkout and send it
+  (AirDrop / Drive). They unzip it somewhere stable, e.g. `~/Projects/MeetingRecorder`.
+  Build artifacts (`.build/`, `*.app`) are git-ignored, so a fresh clone is smaller.
 
-## Step 2 — He runs the installer
+## Step 2 — They run the installer
 
 ```bash
-cd meeting-transcriber
+cd MeetingRecorder
 ./install.sh
 ```
 
@@ -78,19 +74,19 @@ The script:
 2. Builds `MeetingRecorder.app` and copies it to `/Applications`.
 3. Points the app at this repo as the engine, and launches it.
 
-## Step 3 — He finishes setup (once)
+## Step 3 — They finish setup (once)
 
 Click the menu-bar mic icon → **Settings**:
-- Paste his **OpenAI API key** (required). It covers transcription plus AI summaries
+- Paste their **OpenAI API key** (required). It covers transcription plus AI summaries
   and real meeting titles.
-- Transcriber dir is pre-filled; set Transcripts dir if he wants a custom location.
+- Transcriber dir is pre-filled; set Transcripts dir for a custom location.
 
 Then: click **Start Recording**, allow the microphone prompt, and go. `⌥⌘R` toggles
 recording globally; **Meetings…** browses transcripts and copies paths.
 
 ## Keeping it updated
 
-When you change the app, he re-runs `./install.sh` (after `git pull`) to rebuild and reinstall.
+When the app changes, re-run `./install.sh` (after `git pull`) to rebuild and reinstall.
 
 ---
 
@@ -111,7 +107,7 @@ between it and a *zero-warning* double-click install is Apple **notarization**:
    This signs with the hardened runtime, notarizes, and staples the ticket — the result
    opens by double-click on any Mac with no warning.
 
-Until then, the ad-hoc `.dmg` + one-time right-click → Open works fine for a cofounder.
+Until then, the ad-hoc `.dmg` + one-time right-click → Open works fine.
 
 ## Also possible later
 
