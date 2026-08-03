@@ -33,6 +33,7 @@ final class SettingsStore: ObservableObject {
         static let languageHint = "languageHint"
         static let summaryEnabled = "summaryEnabled"
         static let keepAudio = "keepAudio"
+        static let inputDeviceUID = "inputDeviceUID"
     }
 
     private let defaults = UserDefaults.standard
@@ -86,6 +87,20 @@ final class SettingsStore: ObservableObject {
         }
     }
 
+    /// Which microphone to record from, as an `AVCaptureDevice.uniqueID`.
+    /// `AudioDevices.systemDefaultUID` (empty) means "follow the system
+    /// default", which stays the out-of-the-box behaviour.
+    ///
+    /// Stored by UID rather than name or index: names collide and indices shift
+    /// whenever a device is plugged in, so either would eventually point at a
+    /// different microphone than the one the user picked.
+    @Published var inputDeviceUID: String {
+        didSet {
+            guard isLoaded else { return }
+            defaults.set(inputDeviceUID, forKey: DefaultsKey.inputDeviceUID)
+        }
+    }
+
     private init() {
         // Load secrets from Keychain.
         openAIKey = KeychainStore.get(Self.openAIKeychainKey) ?? ""
@@ -102,6 +117,7 @@ final class SettingsStore: ObservableObject {
         languageHint = defaults.string(forKey: DefaultsKey.languageHint) ?? ""
         summaryEnabled = defaults.object(forKey: DefaultsKey.summaryEnabled) as? Bool ?? true
         keepAudio = defaults.object(forKey: DefaultsKey.keepAudio) as? Bool ?? true
+        inputDeviceUID = defaults.string(forKey: DefaultsKey.inputDeviceUID) ?? ""
 
         isLoaded = true
     }

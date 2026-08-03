@@ -28,6 +28,9 @@ struct MeetingRecorderApp: App {
     /// The browsable library of saved transcripts.
     @StateObject private var library: LibraryStore
 
+    /// The list of selectable microphones, kept live as devices come and go.
+    @StateObject private var devices = AudioDevices.shared
+
     init() {
         // Build AppState + LibraryStore from the shared settings store.
         let settingsStore = SettingsStore.shared
@@ -48,13 +51,23 @@ struct MeetingRecorderApp: App {
     }
 
     var body: some Scene {
-        // The status-bar pull-down menu. The symbol reflects the current state.
-        MenuBarExtra("MeetingRecorder", systemImage: menuBarSymbol) {
+        // The status-bar pull-down menu. The label is a live level meter while
+        // recording, so a dead microphone is visible without opening anything.
+        MenuBarExtra {
             MenuContent()
                 .environmentObject(appState)
                 .environmentObject(settings)
                 .environmentObject(library)
                 .environmentObject(center)
+                .environmentObject(devices)
+        } label: {
+            MenuBarMeter(
+                levels: appState.levelHistory,
+                isRecording: appState.state == .recording,
+                health: appState.micHealth,
+                isTranscribing: center.activeCount > 0,
+                hasError: isErrored
+            )
         }
         .menuBarExtraStyle(.menu)
 
@@ -69,18 +82,15 @@ struct MeetingRecorderApp: App {
         Settings {
             SettingsView()
                 .environmentObject(settings)
+                .environmentObject(devices)
         }
     }
 
-    /// SF Symbol for the menu-bar icon, reflecting both axes of state.
-    ///
-    /// Recording outranks everything — it's the live-critical one, and the user
-    /// needs to see at a glance that the mic is hot even while older meetings
-    /// are still transcribing behind it.
-    private var menuBarSymbol: String {
-        if case .recording = appState.state { return "record.circle.fill" }
-        if center.activeCount > 0 { return "waveform" }
-        if case .error = appState.state { return "exclamationmark.triangle" }
-        return "mic"
+    /// Whether the last recording attempt failed, for the idle icon. Recording
+    /// still outranks everything: while the mic is hot the meter is shown
+    /// regardless of what is transcribing behind it.
+    private var isErrored: Bool {
+        if case .error = appState.state { return true }
+        return false
     }
 }

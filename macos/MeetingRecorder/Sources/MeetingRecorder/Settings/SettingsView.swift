@@ -9,12 +9,26 @@ import AppKit
 /// ``SettingsStore`` provided via the environment.
 struct SettingsView: View {
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var devices: AudioDevices
 
     var body: some View {
         Form {
             Section("API Key") {
                 SecureField("OpenAI API Key", text: $settings.openAIKey)
                     .textContentType(.password)
+            }
+
+            Section("Microphone") {
+                Picker("Input Device", selection: $settings.inputDeviceUID) {
+                    Text("System Default").tag(AudioDevices.systemDefaultUID)
+                    Divider()
+                    ForEach(devices.devices) { device in
+                        Text(device.name).tag(device.uid)
+                    }
+                }
+                // Testing a microphone before a meeting is the whole point:
+                // the alternative is discovering it was dead an hour later.
+                MicrophoneTestMeter(deviceUID: settings.inputDeviceUID)
             }
 
             Section("Paths") {
