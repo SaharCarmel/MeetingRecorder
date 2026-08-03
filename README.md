@@ -1,5 +1,6 @@
 # MeetingRecorder
 
+[![Download](https://img.shields.io/github/v/release/SaharCarmel/MeetingRecorder?label=Download%20.dmg&color=success&logo=apple&logoColor=white)](https://github.com/SaharCarmel/MeetingRecorder/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: macOS 14+](https://img.shields.io/badge/Platform-macOS%2014%2B-black?logo=apple&logoColor=white)](#requirements)
 [![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-arm64-lightgrey?logo=apple&logoColor=white)](#requirements)
@@ -75,8 +76,26 @@ tradeoff and this README is not going to pretend otherwise.
 
 ## Install
 
-There is no prebuilt release yet, so you build it once from source. The
-installer does the whole thing:
+### Download the app (no toolchain needed)
+
+**[Download MeetingRecorder-arm64.dmg →](https://github.com/SaharCarmel/MeetingRecorder/releases/latest)**
+
+Drag it to Applications and you are done — the Python engine and `ffmpeg` are
+bundled inside the app, so there is no Homebrew, no `uv`, no Xcode and no clone.
+
+**On first launch only**, right-click the app → **Open** → **Open**. The build is
+ad-hoc signed rather than notarized, so Gatekeeper asks once; every later launch
+is normal. Same thing from the command line:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/MeetingRecorder.app
+```
+
+Then open **Settings** from the menu-bar mic icon and paste your OpenAI key.
+
+### Or build from source
+
+The installer does the whole thing:
 
 ```bash
 git clone https://github.com/SaharCarmel/MeetingRecorder.git
@@ -85,20 +104,16 @@ cd MeetingRecorder
 ```
 
 That installs `ffmpeg` and `uv` via Homebrew, builds the app, copies it to
-`/Applications`, and launches it. Then open **Settings** from the menu-bar mic
-icon and paste your OpenAI key.
+`/Applications`, and launches it. Because you build it locally, Gatekeeper does
+not block it at all.
 
-Because you build it locally, macOS Gatekeeper does not block it — no
-notarization needed.
-
-**Sharing it with someone who has no toolchain?** Build a self-contained
-Apple-Silicon `.dmg` with the engine and `ffmpeg` bundled inside:
+To produce your own self-contained `.dmg` — the same artifact published on the
+releases page:
 
 ```bash
-macos/MeetingRecorder/scripts/build-dmg.sh   # → MeetingRecorder-arm64.dmg (~56 MB)
+macos/MeetingRecorder/scripts/build-dmg.sh   # → MeetingRecorder-arm64.dmg (~48 MB)
 ```
 
-They drag it to Applications and, on first launch only, right-click → **Open**.
 See [SHARING.md](SHARING.md) for both paths.
 
 ## Requirements
@@ -238,8 +253,9 @@ reference, permissions, and what the app shells out to.
 
 1. ~~CLI engine: audio file → agent-readable transcript + summary~~ ✅
 2. ~~macOS menu-bar recorder~~ ✅
-3. **Prebuilt, notarized release** so installing is a drag-and-drop with no repo
-   and no toolchain.
+3. ~~Prebuilt release so installing is a drag-and-drop with no repo and no
+   toolchain~~ ✅ — **notarization** is the piece still missing, to drop the
+   one-time right-click → Open.
 4. **System audio capture** — record both sides of a call, not just the room.
 5. **Diarization (optional):** speaker labels via `gpt-4o-transcribe-diarize`.
    Capped at 1400 s per request, and speaker IDs are *not* consistent across
