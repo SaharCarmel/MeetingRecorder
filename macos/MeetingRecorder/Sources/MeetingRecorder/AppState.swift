@@ -63,8 +63,9 @@ final class AppState: ObservableObject {
     /// the microphone. Cleared when the next recording starts cleanly.
     @Published private(set) var deviceWarning: String?
 
-    /// Number of bars in the menu-bar meter.
-    static let meterBars = 8
+    /// Number of bars in the menu-bar meter. Five chunky bars read far better
+    /// at menu-bar size than the eight hairlines this started with.
+    static let meterBars = 5
     /// dBFS floor for display. Quiet speech sits well above this.
     static let levelFloor: Float = -60
     /// Level at or below which we treat the input as delivering nothing.

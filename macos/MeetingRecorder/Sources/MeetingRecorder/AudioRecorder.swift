@@ -98,21 +98,24 @@ final class AudioRecorder: NSObject, AVCaptureFileOutputRecordingDelegate {
         session.addInput(input)
 
         let output = AVCaptureAudioFileOutput()
-        // Matches what the app has always written, so new recordings stay
-        // interchangeable with the existing corpus and with the engine's
-        // ffmpeg pipeline.
-        output.audioSettings = [
-            AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
-            AVSampleRateKey: 16_000.0,
-            AVNumberOfChannelsKey: 1,
-            AVEncoderBitRateKey: 24_000
-        ]
         guard session.canAddOutput(output) else {
             session.commitConfiguration()
             throw Self.failure("Could not configure audio output.")
         }
         session.addOutput(output)
         session.commitConfiguration()
+
+        // Applied *after* the output joins the session: an unattached
+        // `AVCaptureAudioFileOutput` has no connection to configure, so
+        // settings assigned earlier are silently dropped and the device's
+        // native format is used instead — which produced 48 kHz / 165 kbps
+        // files, roughly seven times the size of what the app used to write.
+        output.audioSettings = [
+            AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+            AVSampleRateKey: 16_000.0,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderBitRateKey: 24_000
+        ]
 
         // `startRunning()` blocks for a couple of hundred milliseconds. That is
         // a one-off cost at the top of a meeting, and paying it here keeps the
