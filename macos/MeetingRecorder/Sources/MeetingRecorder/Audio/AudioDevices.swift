@@ -71,9 +71,12 @@ final class AudioDevices: ObservableObject {
     /// `nonisolated` because `AudioRecorder` has to resolve a device from
     /// AVFoundation's own delegate queue; this only queries AVFoundation and
     /// touches no instance state.
+    /// `.microphone` alone is enough on macOS 14+: verified against this machine
+    /// it returns built-in, USB and virtual inputs alike. Adding `.external`
+    /// would only pull in the Continuity Camera deprecation warning.
     nonisolated static func discover() -> [AVCaptureDevice] {
         AVCaptureDevice.DiscoverySession(
-            deviceTypes: [.microphone, .external],
+            deviceTypes: [.microphone],
             mediaType: .audio,
             position: .unspecified
         ).devices
@@ -182,11 +185,16 @@ enum AudioDeviceInspector {
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
-        var uid: CFString = "" as CFString
-        var size = UInt32(MemoryLayout<CFString>.size)
-        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &uid) == noErr else {
+        // `Unmanaged` rather than a plain `CFString`: CoreAudio writes a +1
+        // retained reference straight into this memory, which bypasses ARC.
+        // Binding it to a managed `CFString` would over-release the placeholder
+        // and leak the value CoreAudio handed back.
+        var uid: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &uid) == noErr,
+              let uid else {
             return nil
         }
-        return uid as String
+        return uid.takeRetainedValue() as String
     }
 }
