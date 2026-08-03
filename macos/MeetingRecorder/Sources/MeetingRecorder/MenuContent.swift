@@ -15,6 +15,7 @@ struct MenuContent: View {
     @EnvironmentObject var settings: SettingsStore
     @EnvironmentObject var library: LibraryStore
     @EnvironmentObject var center: TranscriptionCenter
+    @EnvironmentObject var devices: AudioDevices
 
     /// SwiftUI's built-in action to open the `Settings` scene window
     /// (macOS 14+). This is far more reliable than the legacy
@@ -31,11 +32,41 @@ struct MenuContent: View {
         }
         .keyboardShortcut("r", modifiers: [.option, .command])
 
+        // While recording, always say which microphone is live and what it is
+        // hearing. "Recording" alone is not enough information to trust.
+        if appState.state == .recording {
+            Divider()
+            Text(inputStatus)
+            if let warning = appState.deviceWarning {
+                Text("⚠ \(warning)")
+            }
+        }
+
         // Surface the last recording error, if any, as an informational item.
         if case .error(let message) = appState.state {
             Divider()
             Text("Error: \(message)")
                 .foregroundColor(.red)
+        }
+
+        Divider()
+
+        // Device choice lives one click away, so a bad input can be fixed
+        // mid-session instead of being discovered after the meeting.
+        Menu("Microphone: \(devices.displayName(for: settings.inputDeviceUID))") {
+            Button {
+                settings.inputDeviceUID = AudioDevices.systemDefaultUID
+            } label: {
+                Text(check(settings.inputDeviceUID == AudioDevices.systemDefaultUID) + "System Default")
+            }
+            Divider()
+            ForEach(devices.devices) { device in
+                Button {
+                    settings.inputDeviceUID = device.uid
+                } label: {
+                    Text(check(settings.inputDeviceUID == device.uid) + device.name)
+                }
+            }
         }
 
         // In-flight and recently finished transcriptions. Absent entirely when
@@ -129,6 +160,26 @@ struct MenuContent: View {
         return firstLine.count > limit
             ? firstLine.prefix(limit).trimmingCharacters(in: .whitespaces) + "…"
             : firstLine
+    }
+
+    /// The live input status: which device, and whether it is actually hearing
+    /// anything. The silent case names how long it has been dead, because "for
+    /// 12 seconds" and "for 40 minutes" call for very different reactions.
+    private var inputStatus: String {
+        let device = appState.activeDeviceName.isEmpty
+            ? "microphone"
+            : appState.activeDeviceName
+        switch appState.micHealth {
+        case .silent:
+            return "⚠ No audio from \(device) for \(DurationFormat.clock(appState.silentFor))"
+        case .healthy, .unknown:
+            return "🎙 \(device) · \(Int(appState.level)) dB"
+        }
+    }
+
+    /// A leading checkmark (or matching blank) so menu rows stay aligned.
+    private func check(_ isSelected: Bool) -> String {
+        isSelected ? "✓ " : "   "
     }
 
     /// The label for the primary action button, based on the current state.

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import math
 import os
 import re
 import tempfile
@@ -86,8 +87,18 @@ def save(
             "chunks": result.n_chunks,
         },
         "word_count": len(result.text.split()),
+        "words_per_minute": round(result.words_per_minute, 1),
         "speakers": "not diarized",
     }
+    # Recorded so a thin transcript can be diagnosed after the fact — without
+    # levels there is no way to tell "nobody spoke" from "the mic was dead".
+    if result.levels is not None:
+        metadata["audio_levels"] = {
+            "peak_dbfs": None if math.isinf(result.levels.peak_dbfs) else result.levels.peak_dbfs,
+            "mean_dbfs": None if math.isinf(result.levels.mean_dbfs) else result.levels.mean_dbfs,
+        }
+    if result.warnings:
+        metadata["quality_warnings"] = result.warnings
     if summary:
         metadata["summary"] = {
             "model": summary.model,
@@ -113,9 +124,21 @@ def save(
         f"word_count: {metadata['word_count']}\n"
         "speakers: not diarized\n"
         f"has_summary: {'true' if summary else 'false'}\n"
+        f"quality_ok: {'false' if result.warnings else 'true'}\n"
         "---\n\n"
     )
-    md = f"{frontmatter}# {display_title}\n\n## Transcript\n\n{result.text}\n"
+    # An agent reading only `transcript.md` must not be able to mistake a
+    # doubtful transcript for a faithful one, so the warning goes above the text
+    # rather than only into metadata.json.
+    banner = ""
+    if result.warnings:
+        bullets = "\n".join(f"> - {w}" for w in result.warnings)
+        banner = (
+            "> [!WARNING]\n"
+            "> **This transcript may not reflect what was said.**\n"
+            f"{bullets}\n\n"
+        )
+    md = f"{frontmatter}# {display_title}\n\n{banner}## Transcript\n\n{result.text}\n"
     (dest / "transcript.md").write_text(md, encoding="utf-8")
 
     _update_index(transcripts_dir, metadata)
@@ -163,6 +186,8 @@ def _update_index(transcripts_dir: Path, metadata: dict) -> None:
     if "summary" in metadata:
         entry["summary"] = metadata["summary"]["text"]
         entry["summary_path"] = f"{metadata['slug']}/summary.md"
+    if "quality_warnings" in metadata:
+        entry["quality_warnings"] = metadata["quality_warnings"]
 
     with lock_path.open("w") as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)

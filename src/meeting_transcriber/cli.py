@@ -18,7 +18,12 @@ from pathlib import Path
 
 from . import summarize as summarize_mod
 from .storage import save, unindex
-from .transcribe import transcribe
+from .transcribe import SilentAudioError, transcribe
+
+#: Exit code for "the recording captured no audio". Distinct from the generic
+#: usage/error codes so the caller can tell a dead microphone apart from a bad
+#: API key — one is worth retrying, the other never is.
+EXIT_SILENT_AUDIO = 3
 
 
 def _cmd_transcribe(args: argparse.Namespace) -> int:
@@ -38,13 +43,30 @@ def _cmd_transcribe(args: argparse.Namespace) -> int:
 
     print(f"transcribing {audio.name} (model={args.model}) ...", file=sys.stderr)
     with tempfile.TemporaryDirectory() as tmp:
-        result = transcribe(
-            audio=audio,
-            api_key=api_key,
-            work_dir=Path(tmp),
-            model=args.model,
-            language=args.language,
-        )
+        try:
+            result = transcribe(
+                audio=audio,
+                api_key=api_key,
+                work_dir=Path(tmp),
+                model=args.model,
+                language=args.language,
+                allow_silent=args.allow_silent,
+            )
+        except SilentAudioError as exc:
+            # Deliberately fatal, and deliberately *before* anything is saved:
+            # a transcript folder for a meeting that was never captured is worse
+            # than no folder at all, because it looks like a record.
+            print(f"error: {exc}", file=sys.stderr)
+            print(
+                f"       the audio is kept at {audio}; "
+                "re-run with --allow-silent to transcribe it anyway",
+                file=sys.stderr,
+            )
+            return EXIT_SILENT_AUDIO
+
+        for warning in result.warnings:
+            print(f"warning: {warning}", file=sys.stderr)
+
         # AI summary + metadata. Uses the same OpenAI key as transcription, so
         # it runs by default unless disabled with --no-summary.
         summary = None
@@ -105,7 +127,13 @@ def main(argv: list[str] | None = None) -> int:
         action="store_false",
         help="skip the AI summary and save the transcript only",
     )
-    t.set_defaults(func=_cmd_transcribe, summarize=True)
+    t.add_argument(
+        "--allow-silent",
+        action="store_true",
+        help="transcribe even if the recording has no audible audio "
+        "(the result is usually hallucinated; the transcript is flagged)",
+    )
+    t.set_defaults(func=_cmd_transcribe, summarize=True, allow_silent=False)
 
     u = sub.add_parser(
         "unindex", help="remove a meeting's entry from index.json (folder untouched)"
