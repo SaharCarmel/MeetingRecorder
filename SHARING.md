@@ -12,16 +12,20 @@ The `.dmg` bundles the transcription engine **and** `ffmpeg` inside the app, so 
 teammate needs **no repo, no Homebrew, no `uv`, no toolchain** — just the `.dmg` and their
 own OpenAI API key.
 
-**You build it once:**
+**You don't have to build anything** — point them at the
+[latest release](https://github.com/SaharCarmel/MeetingRecorder/releases/latest)
+and they download `MeetingRecorder-arm64.dmg` themselves.
+
+**To cut your own `.dmg`** (an unreleased build, or a Developer ID–signed one):
 ```bash
 cd MeetingRecorder
 macos/MeetingRecorder/scripts/build-dmg.sh
-# → macos/MeetingRecorder/MeetingRecorder-arm64.dmg  (~56 MB)
+# → macos/MeetingRecorder/MeetingRecorder-arm64.dmg  (~48 MB)
 ```
 (Requires Homebrew `ffmpeg` + `dylibbundler` and `uv` on *your* build machine — the
 teammate needs none of it.)
 
-**Send them the `.dmg`.** They:
+**Either way, they:**
 1. Double-click the `.dmg`, drag **MeetingRecorder** into **Applications**.
 2. **First launch only:** right-click the app → **Open** → **Open** (this clears macOS's
    quarantine; it's ad-hoc signed, not yet notarized). Or run once:

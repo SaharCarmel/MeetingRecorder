@@ -64,7 +64,9 @@ yet — if you are adding non-trivial engine logic, tests are very welcome and
 
 ## Things that are especially useful
 
-- A **prebuilt notarized release**, so people stop having to build from source.
+- **Notarizing the release `.dmg`.** The prebuilt download exists; it is ad-hoc
+  signed, so a first launch still needs right-click → Open. Notarization removes
+  that — the build script already has the hook.
 - **Tests for the engine** — chunking at silence boundaries, the atomic folder
   claim, and the `index.json` locking are the parts most worth pinning down.
 - **Local transcription** as an option, for people who cannot send audio to
