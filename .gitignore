@@ -13,6 +13,10 @@ build/
 .env
 .env.*
 
+# Agent scratch space. Holds git worktrees and their virtualenvs — gigabytes of
+# build state, and a `git add .` away from being committed. Never tracked.
+.claude/
+
 # OS
 .DS_Store
 

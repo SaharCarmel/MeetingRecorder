@@ -77,7 +77,7 @@ uv sync           # or: pip install -e .
 export OPENAI_API_KEY=sk-...   # transcription + AI summary
 
 # Transcribe a recording (title/date inferred from the file + today)
-meeting-transcriber transcribe "~/Downloads/Ha'umanim Street 2.m4a"
+meeting-transcriber transcribe "~/Downloads/Weekly Standup.m4a"
 
 # With explicit metadata and a language hint
 meeting-transcriber transcribe meeting.m4a \
@@ -118,7 +118,7 @@ Pipeline: `compress → probe duration → split at silence → transcribe each 
 ```
 transcripts/
   index.json                          # manifest of every meeting — start here
-  2026-07-21-haumanim-street-2/
+  2026-07-21-weekly-standup/
     transcript.md                     # human + agent readable, YAML frontmatter
     transcript.txt                    # plain text
     summary.md                        # AI summary/topics/decisions (if key set)
