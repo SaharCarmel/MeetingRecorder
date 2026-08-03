@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/SaharCarmel/MeetingRecorder/security/advisories/new
+    about: Please report security issues privately, not as a public issue.
+  - name: Question or idea
+    url: https://github.com/SaharCarmel/MeetingRecorder/discussions
+    about: Open-ended questions and discussion belong here.

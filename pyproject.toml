@@ -12,8 +12,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/SaharCarmel/meeting-transcriber"
-Issues = "https://github.com/SaharCarmel/meeting-transcriber/issues"
+Homepage = "https://github.com/SaharCarmel/MeetingRecorder"
+Issues = "https://github.com/SaharCarmel/MeetingRecorder/issues"
 
 [project.scripts]
 meeting-transcriber = "meeting_transcriber.cli:main"
